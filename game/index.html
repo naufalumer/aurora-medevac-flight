@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora Medevac — polar rescue flight</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a1626;
+    font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; color: #f2f7fb; }
+  #scene { position: fixed; inset: 0; }
+  canvas.webgl { display: block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; display: none;
+    text-shadow: 0 1px 4px rgba(0,0,0,.65); }
+  .panel { background: rgba(8, 26, 42, .58); border: 1px solid rgba(160, 210, 235, .35);
+    border-radius: 10px; backdrop-filter: blur(3px); }
+  #compass-wrap { position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    width: 380px; height: 46px; overflow: hidden; text-align: center; }
+  #compass-tape { position: absolute; top: 2px; left: 50%; width: 2160px; height: 26px;
+    margin-left: -22px; font-size: 15px; font-weight: 700; letter-spacing: 0;
+    white-space: nowrap; color: #dff2ff; }
+  #compass-tape span { display: inline-block; width: 45px; text-align: center; }
+  #compass-tape .card { color: #ffc94d; font-size: 18px; }
+  #heading-readout { position: absolute; bottom: 1px; left: 0; right: 0;
+    font-size: 15px; font-weight: 800; color: #53ffd8; }
+  #compass-wrap::after { content: ""; position: absolute; top: 0; left: 50%;
+    border: 6px solid transparent; border-top: 8px solid #ffc94d; margin-left: -6px; }
+
+  .tape { position: absolute; top: 50%; transform: translateY(-50%); width: 86px;
+    height: 210px; overflow: hidden; text-align: center; }
+  #speed-wrap { left: 18px; } #alt-wrap { right: 18px; }
+  .tape .tape-inner { position: absolute; left: 0; right: 0; bottom: 34px;
+    font-size: 13px; color: rgba(220, 240, 255, .75); line-height: 26px; }
+  .tape .readout { position: absolute; left: 6px; right: 6px; top: 50%;
+    transform: translateY(-50%); background: rgba(5, 18, 30, .85);
+    border: 1px solid #53ffd8; border-radius: 6px; padding: 3px 0;
+    font-size: 25px; font-weight: 800; color: #fff; }
+  .tape .unit { position: absolute; left: 0; right: 0; top: calc(50% + 24px);
+    font-size: 11px; letter-spacing: 2px; color: #9fd4e8; }
+  #vspeed-readout { position: absolute; left: 0; right: 0; bottom: 8px;
+    font-size: 13px; font-weight: 700; color: #ffc94d; }
+
+  #horizon-wrap { position: absolute; left: 50%; top: 50%; width: 132px; height: 132px;
+    transform: translate(-50%, -54%); border-radius: 50%; overflow: hidden;
+    border: 2px solid rgba(200, 230, 245, .45); opacity: .62; }
+  #horizon-ball { position: absolute; left: -60px; right: -60px; top: -90px; height: 312px;
+    background: linear-gradient(to bottom, rgba(70,150,205,.55) 0 50%, rgba(120,90,60,.55) 50% 100%); }
+  #horizon-ball::after { content: ""; position: absolute; left: 0; right: 0; top: 50%;
+    height: 2px; background: rgba(255,255,255,.85); }
+  #reticle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -54%);
+    width: 120px; height: 40px; }
+  #reticle::before, #reticle::after { content: ""; position: absolute; top: 19px;
+    width: 38px; height: 4px; background: #ffc94d; border-radius: 2px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.7); }
+  #reticle::before { left: 0; } #reticle::after { right: 0; }
+  #reticle i { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px;
+    margin: -4px; border: 2px solid #ffc94d; border-radius: 50%; }
+
+  #mission-card { position: absolute; left: 18px; top: 14px; padding: 10px 14px; max-width: 340px; }
+  #mission-name { font-size: 15px; font-weight: 800; letter-spacing: .4px; color: #ffc94d; }
+  #objective-row { display: flex; align-items: center; gap: 9px; margin-top: 5px; }
+  #objective-arrow { width: 0; height: 0; border: 8px solid transparent;
+    border-bottom: 14px solid #53ffd8; transition: opacity .2s; flex: none; }
+  #objective-label { font-size: 15px; font-weight: 650; line-height: 1.25; }
+  #objective-dist { font-size: 14px; font-weight: 800; color: #53ffd8; }
+  #wind-readout { font-size: 12px; color: #9fd4e8; margin-top: 3px; }
+
+  #score-card { position: absolute; right: 18px; top: 14px; padding: 10px 16px; text-align: right; }
+  #score-card .lbl { font-size: 11px; letter-spacing: 2.5px; color: #9fd4e8; }
+  #score-readout { font-size: 30px; font-weight: 850; line-height: 1.05; }
+  #combo-readout { font-size: 14px; font-weight: 800; color: #53ffd8; min-height: 18px; }
+  #timer-readout { font-size: 17px; font-weight: 750; color: #dff2ff; }
+
+  #gauges { position: absolute; right: 18px; bottom: 16px; padding: 11px 14px; width: 232px; }
+  .gauge { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 12px;
+    font-weight: 700; letter-spacing: 1px; }
+  .gauge .name { width: 58px; color: #cfe8f5; }
+  .gauge .track { flex: 1; height: 11px; background: rgba(255,255,255,.16);
+    border-radius: 6px; overflow: hidden; }
+  .gauge .fill { height: 100%; background: #53d8a8; border-radius: 6px; transition: width .18s; }
+  #throttle-bar { background: #ffc94d; }
+  .gauge .pct { width: 38px; text-align: right; }
+
+  #minimap-wrap { position: absolute; left: 18px; bottom: 16px; padding: 6px; }
+  #minimap { display: block; border-radius: 6px; }
+  #minimap-wrap .cap { font-size: 10px; letter-spacing: 2px; color: #9fd4e8;
+    text-align: center; padding-top: 4px; }
+
+  #callout { position: absolute; left: 0; right: 0; top: 21%; text-align: center;
+    font-size: 34px; font-weight: 850; letter-spacing: .5px; color: #fff;
+    opacity: 0; transition: opacity .35s; }
+  #warning { position: absolute; left: 0; right: 0; top: 29%; text-align: center;
+    font-size: 24px; font-weight: 850; letter-spacing: 3px; color: #ff6b5a;
+    opacity: 0; transition: opacity .15s; }
+  #keys-hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    font-size: 12.5px; color: rgba(230, 244, 252, .85); background: rgba(8,26,42,.45);
+    padding: 5px 14px; border-radius: 20px; white-space: nowrap; }
+
+  /* ---------- Screens ---------- */
+  .screen { position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: linear-gradient(to bottom, rgba(5,14,28,.18), rgba(5,14,28,.62) 78%);
+    z-index: 5; padding: 24px; }
+  .hidden { display: none !important; }
+  .kicker { font-size: 14px; letter-spacing: 5px; font-weight: 750; color: #53ffd8;
+    text-transform: uppercase; }
+  h1.title { font-size: 76px; font-weight: 900; letter-spacing: 1px; line-height: 1.02;
+    margin: 8px 0 4px; text-shadow: 0 4px 26px rgba(0,0,0,.6); }
+  h1.title .red { color: #ff5a4d; }
+  .tagline { font-size: 19px; color: #e6f3fb; max-width: 640px; line-height: 1.45;
+    text-shadow: 0 2px 10px rgba(0,0,0,.7); }
+  .mission-list { display: flex; gap: 14px; margin: 26px 0 6px; flex-wrap: wrap; justify-content: center; }
+  .mission-btn { pointer-events: auto; cursor: pointer; width: 272px; text-align: left;
+    background: rgba(8, 28, 46, .78); border: 1.5px solid rgba(140, 200, 230, .45);
+    border-radius: 14px; padding: 16px 18px; color: #f2f7fb; font: inherit;
+    transition: transform .12s, border-color .12s, background .12s; }
+  .mission-btn:hover, .mission-btn:focus { transform: translateY(-3px);
+    border-color: #53ffd8; background: rgba(10, 40, 62, .9); outline: none; }
+  .mission-btn .num { font-size: 11px; letter-spacing: 3px; color: #ffc94d; font-weight: 800; }
+  .mission-btn .name { font-size: 20px; font-weight: 820; margin: 4px 0 6px; }
+  .mission-btn .brief { font-size: 13.5px; line-height: 1.45; color: #cfe4f2; }
+  .mission-btn .best { font-size: 12px; margin-top: 9px; color: #53ffd8; font-weight: 700; }
+  .controls-grid { display: grid; grid-template-columns: auto auto; gap: 4px 18px;
+    margin-top: 20px; font-size: 13.5px; text-align: left;
+    background: rgba(8, 26, 42, .55); padding: 13px 20px; border-radius: 12px; }
+  .controls-grid b { color: #ffc94d; font-weight: 750; text-align: right; }
+  .big-btn { pointer-events: auto; cursor: pointer; margin-top: 22px; font: inherit;
+    font-size: 18px; font-weight: 820; color: #08202f; background: #53ffd8;
+    border: none; border-radius: 30px; padding: 13px 38px;
+    box-shadow: 0 6px 24px rgba(83, 255, 216, .35); }
+  .big-btn:hover { background: #8affE6; }
+  .result-card { background: rgba(8, 28, 46, .86); border: 1.5px solid rgba(140,200,230,.5);
+    border-radius: 18px; padding: 30px 44px; min-width: 440px; }
+  .grade { font-size: 92px; font-weight: 900; line-height: 1; color: #ffc94d;
+    text-shadow: 0 4px 30px rgba(255, 201, 77, .45); }
+  .result-rows { margin: 16px 0 4px; font-size: 16px; }
+  .result-rows div { display: flex; justify-content: space-between; gap: 60px;
+    padding: 5px 0; border-bottom: 1px solid rgba(160,210,235,.18); }
+  .result-rows b { color: #53ffd8; }
+  #pause-screen { background: rgba(5, 14, 28, .55); }
+  .pause-title { font-size: 44px; font-weight: 880; letter-spacing: 2px; }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div id="hud">
+  <div id="mission-card" class="panel">
+    <div id="mission-name">Sortie</div>
+    <div id="objective-row">
+      <div id="objective-arrow"></div>
+      <div>
+        <div id="objective-label">Objective</div>
+        <div id="objective-dist"></div>
+      </div>
+    </div>
+    <div id="wind-readout">calm air</div>
+  </div>
+
+  <div id="compass-wrap" class="panel">
+    <div id="compass-tape"></div>
+    <div id="heading-readout">000°</div>
+  </div>
+
+  <div id="score-card" class="panel">
+    <div class="lbl">SCORE</div>
+    <div id="score-readout">0</div>
+    <div id="combo-readout"></div>
+    <div id="timer-readout">0:00</div>
+  </div>
+
+  <div id="speed-wrap" class="tape panel">
+    <div class="tape-inner" id="speed-tape"></div>
+    <div class="readout" id="speed-readout">0</div>
+    <div class="unit">KM/H</div>
+  </div>
+  <div id="alt-wrap" class="tape panel">
+    <div class="tape-inner" id="alt-tape"></div>
+    <div class="readout" id="alt-readout">0</div>
+    <div class="unit">ALT · M</div>
+    <div id="vspeed-readout">+0.0 m/s</div>
+  </div>
+
+  <div id="horizon-wrap"><div id="horizon-ball"></div></div>
+  <div id="reticle"><i></i></div>
+  <div id="callout"></div>
+  <div id="warning"></div>
+
+  <div id="minimap-wrap" class="panel">
+    <canvas id="minimap" width="168" height="168"></canvas>
+    <div class="cap">SHATTERED COAST CHART</div>
+  </div>
+
+  <div id="gauges" class="panel">
+    <div class="gauge"><span class="name">FUEL</span>
+      <span class="track"><div class="fill" id="fuel-bar"></div></span>
+      <span class="pct" id="fuel-pct">100%</span></div>
+    <div class="gauge"><span class="name">HULL</span>
+      <span class="track"><div class="fill" id="hull-bar"></div></span>
+      <span class="pct" id="hull-pct">100%</span></div>
+    <div class="gauge"><span class="name">THR</span>
+      <span class="track"><div class="fill" id="throttle-bar"></div></span>
+      <span class="pct" id="throttle-pct">0%</span></div>
+  </div>
+
+  <div id="keys-hint">W/S pitch · A/D bank · Shift/Ctrl throttle · Space drop crate · C camera · P pause</div>
+</div>
+
+<div id="title-screen" class="screen">
+  <div class="kicker">Port Sable Rescue Wing · Shattered Coast</div>
+  <h1 class="title">AURORA <span class="red">MEDEVAC</span></h1>
+  <p class="tagline">Fly the twin-prop <b>Sable-2</b> on polar rescue sorties: thread the
+    supply rings, parachute medicine to stranded camps, fight the canyon crosswind,
+    and bring her home to the ice runway under the aurora.</p>
+  <div class="mission-list" id="mission-list"></div>
+  <div class="controls-grid" id="controls-grid"></div>
+</div>
+
+<div id="result-screen" class="screen hidden">
+  <div class="result-card">
+    <div class="kicker" id="result-kicker">Sortie complete</div>
+    <div class="grade" id="result-grade">A</div>
+    <div class="result-rows" id="result-rows"></div>
+    <button class="big-btn" id="result-next">Next sortie</button>
+    <button class="big-btn" id="result-menu" style="background:#ffc94d">All sorties</button>
+  </div>
+</div>
+
+<div id="pause-screen" class="screen hidden">
+  <div class="pause-title">PAUSED</div>
+  <p class="tagline">The aurora waits for no pilot. Well — just this once.</p>
+  <button class="big-btn" id="pause-resume">Resume flight</button>
+  <button class="big-btn" id="pause-menu" style="background:#ffc94d">Abandon sortie</button>
+</div>
+
+<script>
+  // Compass tape labels: two full turns so the wrap never shows a seam.
+  (function buildCompass() {
+    var names = {0:'N', 3:'NE', 6:'E', 9:'SE', 12:'S', 15:'SW', 18:'W', 21:'NW'};
+    var html = '';
+    for (var turn = 0; turn < 2; turn++) {
+      for (var i = 0; i < 24; i++) {
+        var deg = i * 15;
+        html += names[i]
+          ? '<span class="card">' + names[i] + '</span>'
+          : '<span>' + String(deg).padStart(3, '0') + '</span>';
+      }
+    }
+    document.getElementById('compass-tape').innerHTML = html;
+    var speeds = '', alts = '';
+    for (var s = 0; s <= 360; s += 40) speeds += '<div>' + s + '</div>';
+    for (var a = 0; a <= 900; a += 100) alts += '<div>' + a + '</div>';
+    document.getElementById('speed-tape').innerHTML = speeds;
+    document.getElementById('alt-tape').innerHTML = alts;
+  })();
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
